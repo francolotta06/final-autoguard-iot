@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoGuard IoT — Panel de Telemetría</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>🚗 AutoGuard IoT</h1>
+        <p class="subtitle">Telemetría en tiempo real, persistencia SQLite y control de actuadores</p>
+      </div>
+      <span id="connBadge" class="badge">Desconectado</span>
+    </header>
+
+    <div class="grid-kpi">
+      <div class="card">
+        <h3>Distancia Actual</h3>
+        <div id="kpiDistancia" class="kpi-val">-- cm</div>
+        <small id="kpiBase" class="kpi-sub">Base vigilancia: 40 cm</small>
+      </div>
+      <div class="card">
+        <h3>Modo Operativo</h3>
+        <div id="kpiModo" class="kpi-val kpi-modo">ACTIVO</div>
+        <small id="kpiEstadoTxt" class="kpi-sub">Estado: --</small>
+      </div>
+      <div class="card">
+        <h3>Estado de LEDs</h3>
+        <div class="semaforo">
+          <div id="ledVerde" class="led verde"></div>
+          <div id="ledAmarillo" class="led amarillo"></div>
+          <div id="ledRojo" class="led rojo"></div>
+        </div>
+        <small id="kpiAlarma" class="kpi-sub kpi-alarma">Alarma: Inactiva</small>
+      </div>
+      <div class="card">
+        <h3>Buzzer Sonoro</h3>
+        <div id="kpiBuzzer" class="kpi-val kpi-buzzer">🔊 ACTIVO</div>
+        <small class="kpi-sub">Control remoto PWM</small>
+      </div>
+    </div>
+
+    <div class="card card-controls">
+      <h3>Control Remoto de Actuadores y Modos (UART TX)</h3>
+      <div class="controls">
+        <button class="btn-blue" onclick="enviarComando('M')">🔄 Cambiar Modo (Activo / Pasivo)</button>
+        <button class="btn-yellow" onclick="enviarComando('S')">🔇 Silenciar / Activar Buzzer</button>
+        <button class="btn-green" onclick="enviarComando('T')">⚡ Test de LEDs y Buzzer</button>
+        <button class="btn-red" onclick="limpiarHistorial()">🗑️ Limpiar Base de Datos</button>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <div class="card">
+        <h3>Evolución Histórica de Distancia (SQLite)</h3>
+        <canvas id="chartDistancia" height="170"></canvas>
+      </div>
+
+      <div class="card card-table">
+        <h3>Últimos Eventos Persistidos (Timestamp)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Modo</th>
+              <th>Dist.</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="tablaHistorial"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
