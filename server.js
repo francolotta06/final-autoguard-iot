@@ -1,12 +1,12 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const sqlite3 = require('sqlite3').verbose();
 const { SerialPort } = require('serialport');
 const { ReadlineParser } = require('@serialport/parser-readline');
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
+const IS_VERCEL = Boolean(process.env.VERCEL);
 
 // ⚠️ CAMBIÁ ESTO POR TU PUERTO COM DE ARDUINO (ej: 'COM3', 'COM4' en Windows o '/dev/ttyUSB0' en Linux)
 const ARDUINO_PORT = process.env.COM_PORT || 'COM3';
@@ -17,26 +17,31 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ==========================================================
-// 1. BASE DE DATOS SQLITE
+// 1. BASE DE DATOS SQLITE (solo fuera de Vercel)
 // ==========================================================
-const db = new sqlite3.Database('./autoguard.db', (err) => {
-  if (err) console.error('Error abriendo SQLite:', err.message);
-  else console.log('✅ Base de datos SQLite conectada (autoguard.db)');
-});
+let db = null;
 
-db.serialize(() => {
-  db.run(`
-    CREATE TABLE IF NOT EXISTS lecturas (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      timestamp DATETIME DEFAULT (datetime('now', 'localtime')),
-      modo TEXT NOT NULL,
-      distancia INTEGER NOT NULL,
-      estado TEXT NOT NULL,
-      alarma INTEGER NOT NULL,
-      distancia_base INTEGER NOT NULL
-    )
-  `);
-});
+if (!IS_VERCEL) {
+  const sqlite3 = require('sqlite3').verbose();
+  db = new sqlite3.Database('./autoguard.db', (err) => {
+    if (err) console.error('Error abriendo SQLite:', err.message);
+    else console.log('✅ Base de datos SQLite conectada (autoguard.db)');
+  });
+
+  db.serialize(() => {
+    db.run(`
+      CREATE TABLE IF NOT EXISTS lecturas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp DATETIME DEFAULT (datetime('now', 'localtime')),
+        modo TEXT NOT NULL,
+        distancia INTEGER NOT NULL,
+        estado TEXT NOT NULL,
+        alarma INTEGER NOT NULL,
+        distancia_base INTEGER NOT NULL
+      )
+    `);
+  });
+}
 
 // ==========================================================
 // 2. ESTADO EN MEMORIA Y PUENTE SERIAL UART
@@ -45,7 +50,7 @@ let ultimoEstado = {
   conectado: false,
   modo: 'ACTIVO',
   distancia: -1,
-  estado: 'DESCONECTADO',
+  estado: IS_VERCEL ? 'DEMO_WEB' : 'DESCONECTADO',
   alarma: false,
   silencio: false,
   base: 40,
@@ -57,6 +62,11 @@ let estadoAnteriorDB = '';
 let serialPort = null;
 
 function iniciarSerial() {
+  if (IS_VERCEL) {
+    console.log('🌐 Ejecutando en Vercel: puerto serie deshabilitado.');
+    return;
+  }
+
   serialPort = new SerialPort({
     path: ARDUINO_PORT,
     baudRate: BAUD_RATE,
@@ -84,11 +94,10 @@ function iniciarSerial() {
         timestamp: new Date().toLocaleTimeString()
       };
 
-      // Guardamos en SQLite cada 2 segundos OR inmediatamente si cambió el estado/alarma
       const ahora = Date.now();
       const cambioCritico = data.estado !== estadoAnteriorDB;
 
-      if (ahora - ultimoGuardadoDB >= 2000 || cambioCritico) {
+      if (db && (ahora - ultimoGuardadoDB >= 2000 || cambioCritico)) {
         ultimoGuardadoDB = ahora;
         estadoAnteriorDB = data.estado;
 
@@ -114,13 +123,15 @@ iniciarSerial();
 // 3. ENDPOINTS REST PARA EL DASHBOARD
 // ==========================================================
 
-// Lectura actual en tiempo real
 app.get('/api/estado', (req, res) => {
   res.json(ultimoEstado);
 });
 
-// Historial persistido en SQLite (últimos 40 registros para gráficos y tabla)
 app.get('/api/historial', (req, res) => {
+  if (!db) {
+    return res.json([]);
+  }
+
   db.all(
     `SELECT id, timestamp, modo, distancia, estado, alarma, distancia_base 
      FROM lecturas 
@@ -129,12 +140,11 @@ app.get('/api/historial', (req, res) => {
     [],
     (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
-      res.json(rows.reverse()); // Orden cronológico ascendente para el gráfico
+      res.json(rows.reverse());
     }
   );
 });
 
-// Enviar comandos hacia el Arduino (M = Modo, S = Silencio, T = Test)
 app.post('/api/comando', (req, res) => {
   const { cmd } = req.body;
   if (!cmd || !['M', 'S', 'T'].includes(cmd.toUpperCase())) {
@@ -151,8 +161,11 @@ app.post('/api/comando', (req, res) => {
   });
 });
 
-// Limpiar historial de base de datos (útil para demostraciones)
 app.delete('/api/historial', (req, res) => {
+  if (!db) {
+    return res.json({ ok: true });
+  }
+
   db.run(`DELETE FROM lecturas`, [], (err) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json({ ok: true });
